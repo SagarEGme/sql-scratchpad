@@ -1,0 +1,26 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Collaborative SQL Scratchpad</title>
+  <style>
+    body { font-family: system-ui, sans-serif; margin: 24px; max-width: 960px; }
+    textarea { width: 100%; height: 160px; font-family: monospace; font-size: 14px; padding: 10px; }
+    .controls { margin: 12px 0; display: flex; gap: 8px; align-items: center; }
+    table { border-collapse: collapse; width: 100%; margin-top: 12px; font-family: monospace; }
+    th, td { border: 1px solid #ccc; padding: 6px 10px; text-align: left; }
+  </style>
+</head>
+<body>
+  <h1>SQL Scratchpad</h1>
+  <textarea id="sql-editor" spellcheck="false">SELECT * FROM users;</textarea>
+  <div class="controls">
+    <button id="run-btn" type="button">Run</button>
+    <button id="reset-btn" type="button">Reset DB</button>
+    <span id="status-text">Idle</span>
+  </div>
+  <div id="output-container"></div>
+  <script type="module" src="./app.js"></script>
+</body>
+</html>
