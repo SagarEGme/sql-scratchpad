@@ -71,7 +71,7 @@ function broadcastJson(obj) {
 }
 
 function executeSqlOnServer(rawSql) {
-    console.log("rawsql",rawSql)
+    console.log("rawsql", rawSql)
     const sql = typeof rawSql === 'string' ? rawSql.trim() : '';
     if (!sql) {
         return { ok: false, error: 'SQL query cannot be empty.', durationMs: 0 };
@@ -136,7 +136,7 @@ wss.on('connection', (ws) => {
             let msg;
             let isQueryRunning = false;
             let currentExecutionId = 0;
-            
+
             try {
                 msg = JSON.parse(payload.toString('utf8'));
             } catch {
@@ -145,52 +145,121 @@ wss.on('connection', (ws) => {
             }
 
             if (msg?.type === 'RUN_REQUEST') {
-                // Read authoritative SQL directly from serverDoc, not from client payload
-                const authoritativeSql = serverDoc.getText('sql').toString();
-                const outcome = executeSqlOnServer(authoritativeSql);
-
-                if (!outcome.ok) {
-                    broadcastJson({
-                        type: 'QUERY_ERROR',
-                        error: outcome.error,
-                        durationMs: outcome.durationMs,
-                        userCode: msg.userCode || null
-                    });
+                if (isQueryRunning) {
+                    ws.send(
+                        encodeJsonFrame({
+                            type: 'ERROR_BUSY',
+                            activeExecutionId: currentExecutionId,
+                            error: 'Another query or reset is already running.'
+                        })
+                    );
                     return;
                 }
 
+                isQueryRunning = true;
+                const executionId = ++currentExecutionId;
+
                 broadcastJson({
-                    type: 'QUERY_RESULT',
-                    mode: outcome.mode,
-                    rows: outcome.rows,
-                    rowCount: outcome.rowCount,
-                    changes: outcome.changes,
-                    lastInsertRowid: outcome.lastInsertRowid,
-                    durationMs: outcome.durationMs,
+                    type: 'STATUS_LOCKED',
+                    executionId,
+                    operation: 'QUERY',
                     userCode: msg.userCode || null
                 });
 
-                if (outcome.mode === 'write') {
-                    broadcastJson({ type: 'SCHEMA_UPDATED', tables: getSchemaSnapshot() });
+                try {
+                    // Read authoritative SQL directly from serverDoc, not from client payload
+                    const authoritativeSql = serverDoc.getText('sql').toString();
+                    const outcome = executeSqlOnServer(authoritativeSql);
+
+                    if (!outcome.ok) {
+                        broadcastJson({
+                            type: 'QUERY_ERROR',
+                            executionId,
+                            error: outcome.error,
+                            durationMs: outcome.durationMs,
+                            userCode: msg.userCode || null
+                        });
+                        return;
+                    }
+
+                    broadcastJson({
+                        type: 'QUERY_RESULT',
+                        executionId,
+                        mode: outcome.mode,
+                        rows: outcome.rows,
+                        rowCount: outcome.rowCount,
+                        changes: outcome.changes,
+                        lastInsertRowid: outcome.lastInsertRowid,
+                        durationMs: outcome.durationMs,
+                        userCode: msg.userCode || null
+                    });
+
+                    if (outcome.mode === 'write') {
+                        broadcastJson({
+                            type: 'SCHEMA_UPDATED',
+                            executionId,
+                            tables: getSchemaSnapshot()
+                        });
+                    }
+                } finally {
+                    isQueryRunning = false;
+                    broadcastJson({
+                        type: 'STATUS_UNLOCKED',
+                        executionId
+                    })
+                    return;
                 }
-                return;
             }
 
             if (msg?.type === 'RESET_REQUEST') {
+                if (isQueryRunning) {
+                    ws.send(
+                        encodeJsonFrame({
+                            type: 'ERROR_BUSY',
+                            activeExecutionId: currentExecutionId,
+                            error: 'Another query or reset is already running.'
+                        })
+                    );
+                    return;
+                }
+
+                isQueryRunning = true;
+                const executionId = ++currentExecutionId;
+
+                broadcastJson({
+                    type: 'STATUS_LOCKED',
+                    executionId,
+                    operation: 'RESET',
+                    userCode: msg.userCode || null
+                });
+
                 const startedAt = performance.now();
                 try {
                     resetDatabase(sandboxDb);
                     const durationMs = Number((performance.now() - startedAt).toFixed(2));
                     broadcastJson({
                         type: 'RESET_RESULT',
+                        executionId,
                         tables: ['users', 'orders', 'products'],
                         durationMs
                     });
-                    broadcastJson({ type: 'SCHEMA_UPDATED', tables: getSchemaSnapshot() });
+                    broadcastJson({
+                        type: 'SCHEMA_UPDATED',
+                        executionId,
+                        tables: getSchemaSnapshot()
+                    });
                 } catch (err) {
                     broadcastJson({
                         type: 'QUERY_ERROR',
-                        error: err instanceof Error ? err.message : 'Database reset failed.'
+                        executionId,
+                        error: err instanceof Error ? err.message : 'Database reset failed.',
+                        durationMs: Number((performance.now() - startedAt).toFixed(2))
+                    });
+                } finally {
+                    isQueryRunning = false;
+                    broadcastJson({
+                        type: 'STATUS_UNLOCKED',
+                        executionId
                     });
                 }
             }

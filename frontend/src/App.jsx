@@ -3,11 +3,13 @@ import { ResultsTable } from './components/ResultsTable';
 import { SchemaExplorer } from './components/SchemaExplorer';
 import { SignInModal } from './components/SignInModal';
 import { useCollaborativeSql } from './hooks/useCollaborativeSql';
+import { useRef } from 'react';
 
 const API_URL = import.meta.env.VITE_API_URL;
 
 export default function App() {
   const [isBusy, setIsBusy] = useState(false);
+  const [activeExecutionId,setExecutionId] = useState(null);
   const [statusText, setStatusText] = useState('Idle');
   const [result, setResult] = useState(null);
 
@@ -17,6 +19,8 @@ export default function App() {
 
   const [currentUser, setCurrentUser] = useState(null);
   const [isSignInOpen, setIsSignInOpen] = useState(false);
+
+  const latestExecutionIdRef = useRef(0);
 
   const fetchSchema = useCallback(async () => {
     setIsSchemaLoading(true);
@@ -42,6 +46,41 @@ export default function App() {
   }, [fetchSchema]);
 
   const handleServerEvent = useCallback((msg)=>{
+
+    if(!msg || typeof msg.type !== 'string') return;
+
+    if (msg.type === 'STATUS_LOCKED') {
+      const execId = Number(msg.executionId || 0);
+      if (execId < latestExecutionIdRef.current) return;
+      latestExecutionIdRef.current = execId;
+      setActiveExecutionId(execId);
+      setIsBusy(true);
+      const actor = msg.userCode ? ` by ${msg.userCode}` : '';
+      setStatusText(`Locked (#${execId}) — running ${msg.operation || 'QUERY'}${actor}...`);
+      return;
+    }
+
+    if (msg.type === 'STATUS_UNLOCKED') {
+      const execId = Number(msg.executionId || 0);
+      if (execId < latestExecutionIdRef.current) return;
+      setIsBusy(false);
+      setActiveExecutionId(null);
+      return;
+    }
+
+    if (msg.type === 'ERROR_BUSY') {
+      setStatusText(`${msg.error || 'Server busy'} (active #${msg.activeExecutionId ?? '?'})`);
+      return;
+    }
+
+    // For execution outcomes, enforce monotonic executionId ordering
+    if (typeof msg.executionId === 'number') {
+      if (msg.executionId < latestExecutionIdRef.current) {
+        return;
+      }
+      latestExecutionIdRef.current = msg.executionId;
+    }
+
     if(msg.type === 'QUERY_RESULT'){
       setIsBusy(false);
       if (msg.mode === 'read') {
@@ -88,12 +127,19 @@ export default function App() {
     setIsBusy(true);
     setStatusText('Executing query...');
 
-    const sendViaWs = sendControlMessage({
+    const sentViaWs = sendControlMessage({
       type:'RUN_REQUEST',
       userCode : currentUser?.userCode || null,
     })
 
-    if(sentViaWs) return;
+    if(sentViaWs) {
+      setStatusText('Sending RUN_REQUEST....');
+      return
+    };
+
+    // HTTP fallback when WebSocket is disconnected
+    setIsBusy(true);
+    setStatusText('Executing query (HTTP fallback)...');
 
     try {
       const response = await fetch(`${API_URL}/api/query`, {
@@ -136,8 +182,14 @@ export default function App() {
     setIsBusy(true);
     setStatusText('Resetting sandbox...');
 
-    const sentViaWs = sendControlMessage({ type: 'RESET_REQUEST' });
-    if (sentViaWs) return;
+    const sentViaWs = sendControlMessage({ 
+      type: 'RESET_REQUEST',
+      userCode:currentUser?.userCode || null
+     });
+    if (sentViaWs) {
+      setStatusText('Sending RESET_REQUEST...');
+      return;
+    };
 
     try {
       const response = await fetch(`${API_URL}/api/reset`, { method: 'POST' });
@@ -177,7 +229,15 @@ export default function App() {
           marginBottom: '12px'
         }}
       >
-        <h1 style={{ margin: 0 }}>SQL Scratchpad</h1>
+        <div style={{ display: 'flex', alignItems: 'baseline', gap: '12px' }}>
+          <h1 style={{ margin: 0 }}>SQL Scratchpad</h1>
+          <span style={{ fontSize: '12px', fontFamily: 'monospace' }}>WS: {wsStatus}</span>
+          {activeExecutionId !== null && (
+            <span style={{ fontSize: '12px', fontFamily: 'monospace', color: '#b45309' }}>
+              Active Run: #{activeExecutionId}
+            </span>
+          )}
+        </div>
         <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
           <span style={{ fontSize: '13px', fontFamily: 'monospace' }}>
             {currentUser
