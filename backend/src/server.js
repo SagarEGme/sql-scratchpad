@@ -134,6 +134,9 @@ wss.on('connection', (ws) => {
 
         if (frameType === FRAME_JSON) {
             let msg;
+            let isQueryRunning = false;
+            let currentExecutionId = 0;
+            
             try {
                 msg = JSON.parse(payload.toString('utf8'));
             } catch {
@@ -279,6 +282,6 @@ if (fs.existsSync(FRONTEND_DIST)) {
     });
 }
 
-app.listen(PORT, () => {
+server.listen(PORT, () => {
     console.log(`Server listening on http://localhost:${PORT}`);
 });

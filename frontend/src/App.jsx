@@ -23,9 +23,7 @@ export default function App() {
     setSchemaError('');
 
     try {
-      console.log("a",API_URL)
       const response = await fetch(`${API_URL}/api/schema`);
-      console.log('d',response)
       const data = await response.json();
       if (!response.ok) {
         setSchemaError(data.error || 'Failed to fetch tables.');
@@ -80,7 +78,6 @@ export default function App() {
   },[])
 
   const {sql,wsStatus,textareaRef,handleSqlChange,sendControlMessage} = useCollaborativeSql({onServerEvent:handleServerEvent})
-
   async function handleRun() {
     const trimmed = sql.trim();
     if (!trimmed) {

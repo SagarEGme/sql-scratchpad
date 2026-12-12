@@ -47,7 +47,8 @@ export function useCollaborativeSql({ onServerEvent }) {
     ytextRef.current = ytext;
 
     const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
-    const wsUrl = `${protocol}//${window.location.host}/ws`;
+    // const wsUrl = `${protocol}//${window.location.host}/ws`;
+    const wsUrl = 'ws://localhost:3000/ws'
     const ws = new WebSocket(wsUrl);
     ws.binaryType = 'arraybuffer';
     wsRef.current = ws;
