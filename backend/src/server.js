@@ -3,12 +3,14 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import Database from 'better-sqlite3';
 import { resetDatabase,seedDatabase } from './seed.js';
+import cors from 'cors';
+import fs from 'node:fs'
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
 const PORT = process.env.PORT || 3000;
-const FRONTEND_DIR = path.resolve(__dirname, '../../frontend');
+const FRONTEND_DIST = path.resolve(__dirname, '../../frontend/dist');
 
 const sandboxDb = new Database(':memory:')
 seedDatabase(sandboxDb);
@@ -17,10 +19,10 @@ const app = express();
 
 // Parse JSON and plain/text beacon payloads for upcoming endpoints
 app.use(express.json());
+app.use(cors({
+    origin:'http://localhost:5173'
+}));
 app.use(express.text({ type: ['text/plain', 'application/octet-stream'] }));
-
-// Serve vanilla frontend assets
-app.use(express.static(FRONTEND_DIR));
 
 // Health check endpoint
 app.get('/api/health', (_req, res) => {
@@ -80,6 +82,16 @@ app.post('/api/reset', (_req, res) => {
     });
   }
 });
+
+
+
+// Serve built React bundle in production when dist/ is present
+if (fs.existsSync(FRONTEND_DIST)) {
+  app.use(express.static(FRONTEND_DIST));
+  app.get(/.*/, (_req, res) => {
+    res.sendFile(path.join(FRONTEND_DIST, 'index.html'));
+  });
+}
 
 app.listen(PORT, () => {
   console.log(`Server listening on http://localhost:${PORT}`);
