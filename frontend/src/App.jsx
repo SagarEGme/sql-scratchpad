@@ -2,10 +2,11 @@ import { useCallback, useEffect, useState } from 'react';
 import { ResultsTable } from './components/ResultsTable';
 import { SchemaExplorer } from './components/SchemaExplorer';
 import { SignInModal } from './components/SignInModal';
+import { useCollaborativeSql } from './hooks/useCollaborativeSql';
+
 const API_URL = import.meta.env.VITE_API_URL;
 
 export default function App() {
-  const [sql, setSql] = useState('SELECT * FROM users;');
   const [isBusy, setIsBusy] = useState(false);
   const [statusText, setStatusText] = useState('Idle');
   const [result, setResult] = useState(null);
@@ -42,6 +43,44 @@ export default function App() {
     fetchSchema();
   }, [fetchSchema]);
 
+  const handleServerEvent = useCallback((msg)=>{
+    if(msg.type === 'QUERY_RESULT'){
+      setIsBusy(false);
+      if (msg.mode === 'read') {
+        setResult({ type: 'read', rows: msg.rows });
+        setStatusText(`Returned ${msg.rowCount} row(s) in ${msg.durationMs} ms`);
+      } else {
+        setResult({
+          type: 'write',
+          changes: msg.changes,
+          lastInsertRowid: msg.lastInsertRowid
+        });
+        setStatusText(`Updated ${msg.changes} row(s) in ${msg.durationMs} ms`);
+      }
+      return;
+    }
+
+    if (msg.type === 'QUERY_ERROR') {
+      setIsBusy(false);
+      setResult({ type: 'error', message: msg.error || 'Query failed.' });
+      setStatusText(`Error (${msg.durationMs ?? 0} ms)`);
+      return;
+    }
+
+    if (msg.type === 'RESET_RESULT') {
+      setIsBusy(false);
+      setResult({ type: 'reset', tables: msg.tables });
+      setStatusText(`Reset complete in ${msg.durationMs} ms`);
+      return;
+    }
+
+    if (msg.type === 'SCHEMA_UPDATED' && Array.isArray(msg.tables)) {
+      setTables(msg.tables);
+    }
+  },[])
+
+  const {sql,wsStatus,textareaRef,handleSqlChange,sendControlMessage} = useCollaborativeSql({onServerEvent:handleServerEvent})
+
   async function handleRun() {
     const trimmed = sql.trim();
     if (!trimmed) {
@@ -52,8 +91,15 @@ export default function App() {
     setIsBusy(true);
     setStatusText('Executing query...');
 
+    const sendViaWs = sendControlMessage({
+      type:'RUN_REQUEST',
+      userCode : currentUser?.userCode || null,
+    })
+
+    if(sentViaWs) return;
+
     try {
-      const response = await fetch('/api/query', {
+      const response = await fetch(`${API_URL}/api/query`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -93,8 +139,11 @@ export default function App() {
     setIsBusy(true);
     setStatusText('Resetting sandbox...');
 
+    const sentViaWs = sendControlMessage({ type: 'RESET_REQUEST' });
+    if (sentViaWs) return;
+
     try {
-      const response = await fetch('/api/reset', { method: 'POST' });
+      const response = await fetch(`${API_URL}/api/reset`, { method: 'POST' });
       const data = await response.json();
 
       if (!response.ok) {
@@ -145,8 +194,9 @@ export default function App() {
       </header>
 
       <textarea
+        ref={textareaRef}
         value={sql}
-        onChange={(e) => setSql(e.target.value)}
+        onChange={(e) => handleSqlChange(e.target.value)}
         spellCheck={false}
         style={{
           width: '100%',

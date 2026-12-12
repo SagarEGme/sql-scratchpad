@@ -6,5 +6,9 @@ export default defineConfig({
   plugins: [react()],
   server:{
     port:5173,
+    '/ws':{
+      target:'ws://localhost:3000',
+      ws:true
+    }
   }
 })
