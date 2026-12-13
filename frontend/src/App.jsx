@@ -212,6 +212,47 @@ export default function App() {
     }
   }
 
+  // tab-close beacon flush 
+    const lastBeaconContentRef = useRef(null);
+
+  useEffect(() => {
+    function flushViaBeacon() {
+      if (typeof navigator === 'undefined' || typeof navigator.sendBeacon !== 'function') {
+        return;
+      }
+      if (lastBeaconContentRef.current === sql) {
+        return;
+      }
+      lastBeaconContentRef.current = sql;
+
+      const payload = JSON.stringify({
+        content: sql,
+        userCode: currentUser?.userCode || null
+      });
+      const blob = new Blob([payload], { type: 'application/json' });
+      navigator.sendBeacon('/api/flush-draft', blob);
+    }
+
+    function onVisibilityChange() {
+      if (document.visibilityState === 'hidden') {
+        flushViaBeacon();
+      }
+    }
+
+    function onPageHide() {
+      flushViaBeacon();
+    }
+
+    document.addEventListener('visibilitychange', onVisibilityChange);
+    window.addEventListener('pagehide', onPageHide);
+
+    return () => {
+      document.removeEventListener('visibilitychange', onVisibilityChange);
+      window.removeEventListener('pagehide', onPageHide);
+    };
+  }, [sql, currentUser]);
+
+
   return (
     <main
       style={{
