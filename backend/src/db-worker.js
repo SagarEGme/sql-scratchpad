@@ -10,7 +10,7 @@ const db = new Database(':memory:');
 seedDatabase(db);
 
 function quoteIdentifier(name) {
-  return `"${String(name).replaceAll('"', '""')}"`;
+  return `"${String(name).replaceAll('"', '""')}"`; // prevents sql inj. -> users";drop table => "users"";drop table"
 }
 
 function getSchemaSnapshot() {
@@ -24,7 +24,7 @@ function getSchemaSnapshot() {
 
   return tableRows.map(({ name }) => {
     const quoted = quoteIdentifier(name);
-    const columns = db.prepare(`PRAGMA table_info(${quoted})`).all();
+    const columns = db.prepare(`PRAGMA table_info(${quoted})`).all(); // Returns an array of column objects for that table (containing cid, name, type, notnull, dflt_value, and pk).
     const rows = db.prepare(`SELECT * FROM ${quoted}`).all();
     return { name, columns, rows, rowCount: rows.length };
   });
@@ -62,6 +62,10 @@ function runQuery(rawSql) {
     };
   }
 }
+
+// parentPort is the built-in communication channel (imported from node:worker_threads)
+//  that allows a Worker Thread to receive messages from and send messages back to the main
+//  thread that spawned it.
 
 parentPort.on('message', (msg) => {
   if (!msg || typeof msg !== 'object') return;

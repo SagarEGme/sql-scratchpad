@@ -18,7 +18,7 @@ const WORKER_PATH = path.resolve(__dirname, './db-worker.js');
 const QUERY_TIMEOUT_MS = 2000;
 const STATE_DB_PATH = path.resolve(__dirname, '../data/state.db');
 const DRAFT_DEBOUNCE_MS = 2000;
-const DEFAULT_SQL = 'SELECT * FROM USERS;'
+const DEFAULT_SQL = 'SELECT * FROM users;'
 
 const FRAME_YJS = 0x01;
 const FRAME_JSON = 0x02;
@@ -45,7 +45,7 @@ else {
 let draftDebounceTimer = null;
 
 function persistDraftNow(updatedBy = 'server-debounce') {
-    if (draftDebounceTimer) {
+    if (draftDebounceTimer) { // clears timer 2
         clearTimeout(draftDebounceTimer);
         draftDebounceTimer = null;
     }
@@ -60,7 +60,7 @@ function persistDraftNow(updatedBy = 'server-debounce') {
 }
 
 function scheduleDebouncedDraftSave(updatedBy = 'yjs-update') {
-    if (draftDebounceTimer) {
+    if (draftDebounceTimer) { // this prevents instant write after say 1 sec , clears  #timer 1
         clearTimeout(draftDebounceTimer);
     }
     draftDebounceTimer = setTimeout(() => {
@@ -70,10 +70,10 @@ function scheduleDebouncedDraftSave(updatedBy = 'yjs-update') {
 }
 
 function replaceServerDocSql(nextContent, origin = 'beacon-flush') {
-    const current = sqlText.toString();
+    const current = sqlText.toString(); // to string is used to convert the YJS text string to JS text string.
     if (current === nextContent) return;
 
-    serverDoc.transact(() => {
+    serverDoc.transact(() => { // yjs transaction code since insert and delete should be one logical block.
         if (current.length > 0) {
             sqlText.delete(0, current.length);
         }
@@ -93,6 +93,10 @@ let nextRequestId = 0;
 let dbWorker = null;
 let activeJob = null; // { requestId, timerId, resolve, reject, timedOut }
 const pendingMetaJobs = new Map(); // requestId -> { resolve, reject }
+
+// note - When you spawn a Worker in Node.js (node:worker_threads), Node.js asks the operating system for a brand-new OS 
+// thread and initializes a fresh V8 Isolate inside it: so main thread #1 (own mem and garbage collector) and worker thread #runs on 
+// another core with seperate mem + garb. coll. 
 
 function settleActiveJob(fn) {
     if (!activeJob) return;
